@@ -1,14 +1,36 @@
 # IdleNest
 
-Navegador multi-conta para jogos idle no Linux. Requer o pacote `electron43`.
+Navegador para Linux que mantém várias contas de jogos idle abertas ao mesmo tempo, cada uma com seu próprio login.
 
-    npm start        # abrir
-    ./install.sh     # criar atalho no menu
-    npm test         # testes (abrem janelas por alguns segundos)
+- Jogos continuam rodando com a janela minimizada ou na bandeja
+- Visualização em foco, grade ou painel
+- Recarrega sozinho quando um jogo cai
+- Alertas no desktop, Discord e Telegram
 
-Atalhos: Ctrl+1 a Ctrl+9 troca de conta, Ctrl+G grade, Ctrl+D painel, Ctrl+R recarrega, Ctrl+L endereço, Ctrl+B barra lateral.
+## Instalar
 
-Fechar a janela mantém os jogos na bandeja. Para encerrar, use "Sair" no ícone da bandeja.
+Gere o instalador e execute (requer Node.js):
 
-A configuração fica em `~/.config/IdleNest/config.json`, legível só pelo seu usuário. O webhook do Discord
-e o token do Telegram são gravados nela sem criptografia.
+    npm run build
+    ./dist/IdleNest-*.run
+
+## Desenvolver
+
+Requer o pacote `electron43`.
+
+    npm start                 # abre o app
+    npm test                  # testa o app
+    npm run test:installer    # testa o instalador gerado
+
+## Atalhos
+
+| Tecla | Ação |
+| --- | --- |
+| Ctrl+1 a Ctrl+9 | Trocar de conta |
+| Ctrl+G | Grade |
+| Ctrl+D | Painel |
+| Ctrl+R | Recarregar |
+| Ctrl+L | Endereço |
+| Ctrl+B | Barra lateral |
+
+As contas ficam em `~/.config/IdleNest`. Os tokens de alerta são salvos ali sem criptografia.
