@@ -16,6 +16,9 @@ const ALLOWED_PERMISSIONS = new Set(['fullscreen', 'pointerLock', 'clipboard-san
 let win, tray, store, pushTimer;
 let quitting = false;
 let focusedId = null;
+let lastLayout = {};
+let lastDrawn = Date.now();
+let suspended = process.argv.includes('--hidden');
 const running = new Map(); // id -> { view, status, attention, attempts, timer, ... }
 
 const accounts = () => store.data.accounts;
@@ -34,6 +37,7 @@ function parseUrl(input) {
 function snapshot() {
   const metrics = new Map(app.getAppMetrics().map((m) => [m.pid, m]));
   return {
+    maximized: win.isMaximized(),
     settings: store.data.settings,
     accounts: accounts().map((a) => {
       const r = running.get(a.id);
@@ -146,12 +150,14 @@ function startAccount(id) {
     webPreferences: { partition: partitionOf(id), sandbox: true, contextIsolation: true, backgroundThrottling: !!account.eco },
   });
   const wc = view.webContents;
-  const r = { view, status: 'loading', attention: '', attempts: 0, timer: null, icon: '', iconUrl: '', blank: false, keywordHit: false, checking: false };
+  const r = { view, status: 'loading', attention: '', attempts: 0, timer: null, icon: '', iconUrl: '', blank: false, shown: false, keywordHit: false, checking: false };
   running.set(id, r);
 
   // Precisa nascer visível: uma view que nunca apareceu fica com as animações paradas.
   // layout() a esconde logo em seguida, se for o caso.
   view.setBounds({ x: 0, y: 0, width: 1280, height: 720 });
+  view.setBorderRadius(8);
+  if (suspended) view.setVisible(false);
   win.contentView.addChildView(view);
   wc.setAudioMuted(!!account.muted);
   guardContents(wc);
@@ -169,7 +175,11 @@ function startAccount(id) {
     push();
   });
   wc.on('did-navigate-in-page', push);
-  wc.on('did-finish-load', () => wc.setZoomFactor(findAccount(id)?.zoom || 1));
+  wc.on('did-finish-load', () => {
+    const acc = findAccount(id);
+    wc.setZoomFactor(acc?.zoom || 1);
+    if (!acc?.eco && !r.shown) wake(wc);
+  });
   wc.on('did-fail-load', (_e, code, desc, _url, isMain) => {
     if (!isMain || code === -3) return;
     r.blank = true;
@@ -237,6 +247,38 @@ async function checkKeywords() {
   }
 }
 
+/* ---------- exibição dos jogos ---------- */
+
+// No Wayland, uma janela que não está sendo desenhada (minimizada, na bandeja ou coberta) congela as
+// animações do que está nela. Uma view oculta não depende da janela e continua em velocidade normal,
+// então os jogos saem da janela enquanto ela não é desenhada.
+function applyLayout() {
+  for (const [id, r] of running) {
+    const b = lastLayout[id];
+    r.shown = !suspended && !!b && b.width > 0 && b.height > 0;
+    if (r.shown) r.view.setBounds({ x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height) });
+    r.view.setVisible(r.shown);
+  }
+}
+
+function setSuspended(value) {
+  if (!value) lastDrawn = Date.now();
+  if (suspended === value) return;
+  suspended = value;
+  applyLayout();
+}
+
+// Uma página carregada sem nunca ter sido exibida começa com as animações paradas.
+// Emular o foco por um instante a marca como visível, e sem throttling ela permanece assim.
+async function wake(wc) {
+  try {
+    wc.debugger.attach();
+    await wc.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
+    await new Promise((r) => setTimeout(r, 300));
+  } catch { /* a página fechou ou navegou; o próximo carregamento tenta de novo */ }
+  try { wc.debugger.detach(); } catch { /* já desconectado */ }
+}
+
 /* ---------- janela, bandeja e atalhos ---------- */
 
 function showWindow() {
@@ -258,7 +300,8 @@ function bindShortcuts(wc) {
 
 function createWindow() {
   win = new BrowserWindow({
-    width: 1280, height: 800, minWidth: 760, minHeight: 480,
+    width: store.data.window.width, height: store.data.window.height, minWidth: 760, minHeight: 480,
+    frame: false, show: !process.argv.includes('--hidden'),
     title: 'IdleNest', icon: ICON, backgroundColor: nativeTheme.shouldUseDarkColors ? '#15171c' : '#f5f6f8', autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), sandbox: true, contextIsolation: true },
   });
@@ -266,7 +309,19 @@ function createWindow() {
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   bindShortcuts(win.webContents);
   win.loadFile(path.join(__dirname, 'ui', 'index.html'));
-  win.on('close', (e) => { if (!quitting) { e.preventDefault(); win.hide(); } });
+  if (store.data.window.maximized && win.isVisible()) win.maximize();
+  win.on('hide', () => setSuspended(true));
+  win.on('minimize', () => setSuspended(true));
+  for (const event of ['show', 'restore', 'focus']) win.on(event, () => setSuspended(false));
+  win.on('maximize', push);
+  win.on('unmaximize', push);
+  win.on('close', (e) => {
+    const { width, height } = win.getNormalBounds();
+    store.data.window = { width, height, maximized: win.isMaximized() };
+    store.save();
+    // Sem bandeja não haveria como reabrir a janela, então fechar encerra o app.
+    if (!quitting && tray) { e.preventDefault(); win.hide(); }
+  });
 }
 
 function createTray() {
@@ -284,6 +339,18 @@ function createTray() {
 
 const api = {
   state: () => snapshot(),
+
+  // A interface chama isto a cada quadro desenhado, no máximo uma vez por segundo.
+  drawn() {
+    lastDrawn = Date.now();
+    if (win.isVisible() && !win.isMinimized()) setSuspended(false);
+  },
+
+  window(action) {
+    if (action === 'minimize') { setSuspended(true); win.minimize(); }
+    else if (action === 'maximize') (win.isMaximized() ? win.unmaximize() : win.maximize());
+    else if (action === 'close') win.close();
+  },
 
   saveAccount(input) {
     const name = String(input.name || '').trim();
@@ -353,13 +420,8 @@ const api = {
   // A interface calcula o layout em HTML e informa onde cada jogo deve aparecer.
   layout(rects, focused) {
     focusedId = focused;
-    for (const [id, r] of running) {
-      const b = rects[id];
-      if (b && b.width > 0 && b.height > 0) {
-        r.view.setBounds({ x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height) });
-        r.view.setVisible(true);
-      } else r.view.setVisible(false);
-    }
+    lastLayout = rects;
+    applyLayout();
     const r = running.get(focusedId);
     if (r?.attention && win.isFocused()) { r.attention = ''; push(); }
   },
@@ -406,6 +468,7 @@ else {
     accounts().filter((a) => a.enabled).forEach((a, i) => setTimeout(() => {
       if (findAccount(a.id)?.enabled) startAccount(a.id);
     }, i * 700));
+    setInterval(() => { if (Date.now() - lastDrawn > 3000) setSuspended(true); }, 1000);
     setInterval(checkKeywords, KEYWORD_INTERVAL);
     setInterval(() => { if (win.isVisible()) push(); }, 3000);
   });

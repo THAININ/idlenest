@@ -2,14 +2,15 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; img-src data:; style-src 'self' 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'">
 <title>IdleNest</title>
+<link rel="stylesheet" href="theme.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <aside>
   <header>
-    <strong>IdleNest</strong>
+    <img src="../assets/icon.png" alt=""><strong>IdleNest</strong>
     <button class="icon" id="collapse" data-icon="sidebar" title="Recolher barra lateral (Ctrl+B)" aria-label="Recolher barra lateral"></button>
   </header>
   <div class="modes" role="group" aria-label="Visualização">
@@ -23,16 +24,24 @@
   <button id="settings" class="quiet" data-icon="bell" title="Alertas"><span>Alertas</span></button>
 </aside>
 <main>
-  <form id="bar">
-    <button type="button" class="icon" data-nav="back" data-icon="back" title="Voltar" aria-label="Voltar"></button>
-    <button type="button" class="icon" data-nav="forward" data-icon="forward" title="Avançar" aria-label="Avançar"></button>
-    <button type="button" class="icon" data-nav="reload" data-icon="reload" title="Recarregar (Ctrl+R)" aria-label="Recarregar"></button>
-    <button type="button" class="icon" data-nav="home" data-icon="home" title="Página inicial do jogo" aria-label="Página inicial do jogo"></button>
-    <input id="url" spellcheck="false" aria-label="Endereço">
-    <button type="button" class="icon" id="mute"></button>
-    <button type="button" class="icon" id="power"></button>
-    <button type="button" class="icon" id="edit" data-icon="edit" title="Editar conta" aria-label="Editar conta"></button>
-  </form>
+  <header id="bar">
+    <form id="nav">
+      <button type="button" class="icon" data-nav="back" data-icon="back" title="Voltar" aria-label="Voltar"></button>
+      <button type="button" class="icon" data-nav="forward" data-icon="forward" title="Avançar" aria-label="Avançar"></button>
+      <button type="button" class="icon" data-nav="reload" data-icon="reload" title="Recarregar (Ctrl+R)" aria-label="Recarregar"></button>
+      <button type="button" class="icon" data-nav="home" data-icon="home" title="Página inicial do jogo" aria-label="Página inicial do jogo"></button>
+      <input id="url" spellcheck="false" aria-label="Endereço">
+      <button type="button" class="icon" id="mute"></button>
+      <button type="button" class="icon" id="power"></button>
+      <button type="button" class="icon" id="edit" data-icon="edit" title="Editar conta" aria-label="Editar conta"></button>
+    </form>
+    <h1 id="title"></h1>
+    <div class="window">
+      <button class="icon" data-window="minimize" data-icon="minimize" title="Minimizar" aria-label="Minimizar"></button>
+      <button class="icon" id="maximize" data-window="maximize"></button>
+      <button class="icon close" data-window="close" data-icon="close" title="Fechar (os jogos continuam na bandeja)" aria-label="Fechar"></button>
+    </div>
+  </header>
   <section id="stage"></section>
 </main>
 

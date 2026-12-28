@@ -1,0 +1,9 @@
+/* Cores compartilhadas entre o app e o instalador. */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f5f6f8, #15171c); --side: light-dark(#eaecf0, #1c1f26); --raise: light-dark(#fff, #262a33);
+  --hover: light-dark(#dde1e7, #2d323d); --line: light-dark(#d3d8e0, #30353f);
+  --text: light-dark(#1c2027, #e6e8ec); --dim: light-dark(#5d6675, #98a1b0);
+  --accent: #e3b04b; --accent-text: light-dark(#805800, #ecc069);
+  --on: light-dark(#23804f, #62bd8e); --down: light-dark(#bb3a30, #ec7a70);
+}

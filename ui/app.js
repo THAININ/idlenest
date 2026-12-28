@@ -13,6 +13,7 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 const ICONS = {
+  minimize: 'M6 12h12', maximize: 'M6 6h12v12H6z', restore: 'M5 9h10v10H5zM9 9V5h10v10h-4', close: 'M6 6l12 12M18 6L6 18',
   sidebar: 'M4 5h16v14H4zM9 5v14', focus: 'M4 5h16v14H4z', grid: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
   panel: 'M5 20V11M12 20V4M19 20v-6', plus: 'M12 5v14M5 12h14',
   bell: 'M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 21h4', back: 'M19 12H5M11 6l-6 6 6 6', forward: 'M5 12h14M13 6l6 6-6 6',
@@ -109,7 +110,10 @@ function render() {
     $('#list').replaceChildren(...nodes);
   }
 
-  $('#bar').hidden = mode !== 'focus' || !cur;
+  $('#nav').hidden = mode !== 'focus' || !cur;
+  $('#title').hidden = !$('#nav').hidden;
+  $('#title').textContent = !cur ? '' : `${mode === 'grid' ? 'Grade' : 'Painel'}${group ? `: ${group}` : ''}`;
+  setIcon($('#maximize'), state.maximized ? 'restore' : 'maximize', state.maximized ? 'Restaurar' : 'Maximizar');
   if (cur) {
     if (document.activeElement !== $('#url')) $('#url').value = cur.currentUrl;
     setIcon($('#mute'), cur.muted ? 'muted' : 'sound', cur.muted ? 'Ativar som' : 'Silenciar');
@@ -258,7 +262,8 @@ $('#add').onclick = () => openAccount();
 $('#edit').onclick = () => openAccount(currentAccount());
 $('#mute').onclick = () => nest.call('toggle', currentAccount().id, 'muted');
 $('#power').onclick = () => nest.call('toggle', currentAccount().id, 'enabled');
-$('#bar').onsubmit = (e) => {
+document.querySelectorAll('[data-window]').forEach((b) => { b.onclick = () => nest.call('window', b.dataset.window); });
+$('#nav').onsubmit = (e) => {
   e.preventDefault();
   const url = $('#url').value;
   $('#url').blur();
@@ -280,3 +285,8 @@ new ResizeObserver(layout).observe($('#stage'));
 window.addEventListener('focus', layout);
 $('#stage').addEventListener('scroll', layout);
 nest.call('state').then((s) => { state = s; render(); });
+
+// Avisa o processo principal enquanto a janela está sendo desenhada na tela.
+(function beat() {
+  requestAnimationFrame(() => { nest.call('drawn'); setTimeout(beat, 1000); });
+})();

@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const DEFAULTS = {
+  window: { width: 1280, height: 800, maximized: false },
   accounts: [],
   settings: { desktopAlerts: true, discordWebhook: '', telegramToken: '', telegramChat: '' },
 };
@@ -20,6 +21,7 @@ class Store {
       const saved = JSON.parse(raw);
       this.data.accounts = saved.accounts || [];
       Object.assign(this.data.settings, saved.settings);
+      Object.assign(this.data.window, saved.window);
     } catch {
       // Nunca sobrescreve um arquivo corrompido: guarda uma cópia.
       fs.renameSync(this.file, `${this.file}.corrompido-${Date.now()}`);

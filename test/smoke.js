@@ -41,8 +41,7 @@ app.whenReady().then(async () => {
     assert.ok(!/electron|idlenest/i.test(games[0].getUserAgent()), games[0].getUserAgent());
 
     assert.ok((await ui(`nest.call('state')`)).accounts.every((a) => a.icon.startsWith('data:image/png')), 'ícones');
-    if (scenario === 'fundo') {
-    const rate = async (label) => {
+        const rate = async (label) => {
       const read = () => Promise.all(games.map((g) => g.executeJavaScript('[t,f,document.visibilityState]')));
       const a = await read(); await sleep(3000); const b = await read();
       const out = b.map((x, i) => ({ timer: x[0] - a[i][0], frames: x[1] - a[i][1], vis: x[2] }));
@@ -50,7 +49,11 @@ app.whenReady().then(async () => {
       out.forEach((o) => assert.ok(o.timer >= 24, `${label}: timers desacelerados`));
       out.forEach((o) => assert.ok(o.frames > 30, `${label}: animação parada`));
     };
+    if (scenario === 'fundo') {
     await rate('foco');
+    await ui(`nest.call('window','minimize')`); await sleep(1000); await rate('minimizada no foco');
+    win.restore(); win.show(); await sleep(800); await ui(`setMode('grid')`); await sleep(500);
+    win.close(); await sleep(300); await rate('bandeja na grade'); win.show(); await sleep(500);
     await ui(`setMode('grid')`); await sleep(500); await shot('grade.png'); await rate('grade');
     await ui(`setMode('panel')`); await sleep(500); await shot('painel.png'); await rate('painel');
     win.close(); await rate('bandeja');
@@ -75,9 +78,15 @@ app.whenReady().then(async () => {
     st = await ui(`nest.call('state')`);
     assert.ok(st.accounts.some((a) => a.status === 'down'), 'detecta queda');
     fail = false; await sleep(6000);
-    games[0].forcefullyCrashRenderer(); await sleep(1500); await shot('queda.png'); await sleep(5500);
+    const pids = games.map((g) => g.getOSProcessId());
+    pids.forEach((pid) => process.kill(pid, 'SIGKILL')); await sleep(1500);
+    st = await ui(`nest.call('state')`);
+    assert.deepEqual(st.accounts.map((a) => a.status), ['down', 'down'], 'detecta o crash');
+    await shot('queda.png'); await sleep(5500);
     st = await ui(`nest.call('state')`);
     assert.deepEqual(st.accounts.map((a) => a.status), ['on', 'on']);
+    games.forEach((g, n) => assert.notEqual(g.getOSProcessId(), pids[n], 'processo novo'));
+    await rate('depois do crash');
     console.log('ok recuperação de 503 e de crash');
 
     }
