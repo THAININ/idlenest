@@ -1,0 +1,412 @@
+const { app, BrowserWindow, WebContentsView, Tray, Menu, Notification, ipcMain, nativeTheme, session } = require('electron');
+const path = require('node:path');
+const { randomUUID } = require('node:crypto');
+const { Store } = require('./store');
+
+// Mantém os jogos rodando com a janela minimizada, coberta ou na bandeja.
+app.commandLine.appendSwitch('disable-renderer-backgrounding');
+app.commandLine.appendSwitch('disable-background-timer-throttling');
+app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
+
+const ICON = path.join(__dirname, 'assets', 'icon.png');
+const RETRY_SECONDS = [5, 15, 30, 60, 120, 300];
+const KEYWORD_INTERVAL = 15_000;
+const ALLOWED_PERMISSIONS = new Set(['fullscreen', 'pointerLock', 'clipboard-sanitized-write', 'notifications']);
+
+let win, tray, store, pushTimer;
+let quitting = false;
+let focusedId = null;
+const running = new Map(); // id -> { view, status, attention, attempts, timer, ... }
+
+const accounts = () => store.data.accounts;
+const findAccount = (id) => accounts().find((a) => a.id === id);
+const partitionOf = (id) => `persist:conta-${id}`;
+
+function parseUrl(input) {
+  const text = String(input || '').trim();
+  const url = new URL(/^[a-z][a-z\d+.-]*:\/\//i.test(text) ? text : `https://${text}`);
+  if (!['http:', 'https:'].includes(url.protocol)) throw new Error('Use um endereço http ou https.');
+  return url.href;
+}
+
+/* ---------- estado enviado para a interface ---------- */
+
+function snapshot() {
+  const metrics = new Map(app.getAppMetrics().map((m) => [m.pid, m]));
+  return {
+    settings: store.data.settings,
+    accounts: accounts().map((a) => {
+      const r = running.get(a.id);
+      const wc = r?.view.webContents;
+      const m = wc && metrics.get(wc.getOSProcessId());
+      return {
+        ...a,
+        status: r ? r.status : 'off',
+        attention: r?.attention || '',
+        icon: r?.icon || '',
+        blank: !!r?.blank,
+        currentUrl: wc?.getURL() || a.url,
+        memMB: m ? Math.round(m.memory.workingSetSize / 1024) : 0,
+        cpu: m ? Math.round(m.cpu.percentCPUUsage) : 0,
+      };
+    }),
+  };
+}
+
+function push() {
+  clearTimeout(pushTimer);
+  pushTimer = setTimeout(() => {
+    if (win && !win.isDestroyed()) win.webContents.send('state', snapshot());
+  }, 50);
+}
+
+/* ---------- alertas ---------- */
+
+async function post(url, body) {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+}
+
+async function sendRemote(text) {
+  const s = store.data.settings;
+  const jobs = [];
+  if (s.discordWebhook) {
+    jobs.push(['Discord', post(s.discordWebhook, { content: text, allowed_mentions: { parse: [] } })]);
+  }
+  if (s.telegramToken && s.telegramChat) {
+    jobs.push(['Telegram', post(`https://api.telegram.org/bot${s.telegramToken}/sendMessage`, { chat_id: s.telegramChat, text })]);
+  }
+  const errors = [];
+  for (const [name, job] of jobs) {
+    // A mensagem de erro não inclui a URL, que contém o token.
+    try { await job; } catch (e) { errors.push(`${name}: ${/^HTTP/.test(e.message) ? e.message : 'falha de conexão'}`); }
+  }
+  return { sent: jobs.length - errors.length, errors };
+}
+
+function alertAccount(account, message) {
+  const r = running.get(account.id);
+  if (r) r.attention = message;
+  if (store.data.settings.desktopAlerts && Notification.isSupported()) {
+    const n = new Notification({ title: account.name, body: message, icon: ICON });
+    n.on('click', () => { showWindow(); win.webContents.send('focus-account', account.id); });
+    n.show();
+  }
+  sendRemote(`${account.name}: ${message}`).then(({ errors }) => {
+    if (errors.length) console.error('Alerta não enviado:', errors.join('; '));
+  });
+  push();
+}
+
+/* ---------- contas ---------- */
+
+// O ícone é baixado pela sessão da própria conta e entregue à interface como data URL.
+async function loadIcon(id, r, urls) {
+  const url = urls.find((u) => /^https?:/.test(u));
+  if (!url || r.iconUrl === url) return;
+  r.iconUrl = url;
+  try {
+    const res = await session.fromPartition(partitionOf(id)).fetch(url, { signal: AbortSignal.timeout(10_000) });
+    const type = (res.headers.get('content-type') || '').split(';')[0];
+    const data = Buffer.from(await res.arrayBuffer());
+    if (!res.ok || !/^image\/[\w.+-]+$/.test(type) || data.length > 200_000) return;
+    r.icon = `data:${type};base64,${data.toString('base64')}`;
+    push();
+  } catch { /* sem ícone, a interface mostra a inicial do nome */ }
+}
+
+
+function setupSession(id) {
+  const ses = session.fromPartition(partitionOf(id));
+  // Sem o identificador do Electron, que alguns sites recusam.
+  ses.setUserAgent(ses.getUserAgent().replace(/\s(Electron|IdleNest|idlenest)\/\S+/g, ''));
+  ses.setPermissionRequestHandler((_wc, permission, done) => done(ALLOWED_PERMISSIONS.has(permission)));
+  ses.setPermissionCheckHandler((_wc, permission) => ALLOWED_PERMISSIONS.has(permission));
+}
+
+function guardContents(wc) {
+  wc.setWindowOpenHandler(({ url }) => {
+    if (!/^(https?:|about:blank)/i.test(url)) return { action: 'deny' };
+    return { action: 'allow', overrideBrowserWindowOptions: { autoHideMenuBar: true, icon: ICON } };
+  });
+  wc.on('did-create-window', (child) => guardContents(child.webContents));
+  wc.on('will-navigate', (e) => { if (!/^(https?|about|blob):/i.test(e.url)) e.preventDefault(); });
+}
+
+function startAccount(id) {
+  const account = findAccount(id);
+  if (!account || running.has(id)) return;
+  setupSession(id);
+  const view = new WebContentsView({
+    webPreferences: { partition: partitionOf(id), sandbox: true, contextIsolation: true, backgroundThrottling: !!account.eco },
+  });
+  const wc = view.webContents;
+  const r = { view, status: 'loading', attention: '', attempts: 0, timer: null, icon: '', iconUrl: '', blank: false, keywordHit: false, checking: false };
+  running.set(id, r);
+
+  // Precisa nascer visível: uma view que nunca apareceu fica com as animações paradas.
+  // layout() a esconde logo em seguida, se for o caso.
+  view.setBounds({ x: 0, y: 0, width: 1280, height: 720 });
+  win.contentView.addChildView(view);
+  wc.setAudioMuted(!!account.muted);
+  guardContents(wc);
+  bindShortcuts(wc);
+
+  wc.on('page-favicon-updated', (_e, urls) => loadIcon(id, r, urls));
+  wc.on('did-navigate', (_e, _url, code) => {
+    r.blank = false;
+    if (code >= 500) return recover(id, `o servidor respondeu ${code}`);
+    if (r.attempts > 1) alertAccount(findAccount(id), 'voltou ao ar.');
+    clearTimeout(r.timer);
+    r.timer = null;
+    r.attempts = 0;
+    r.status = 'on';
+    push();
+  });
+  wc.on('did-navigate-in-page', push);
+  wc.on('did-finish-load', () => wc.setZoomFactor(findAccount(id)?.zoom || 1));
+  wc.on('did-fail-load', (_e, code, desc, _url, isMain) => {
+    if (!isMain || code === -3) return;
+    r.blank = true;
+    recover(id, `não carregou (${desc || code})`);
+  });
+  wc.on('render-process-gone', (_e, d) => { 
+    if (d.reason === 'clean-exit') return;
+    r.blank = true;
+    recover(id, `a página travou (${d.reason})`);
+  });
+  wc.on('unresponsive', () => {
+    r.status = 'down';
+    alertAccount(findAccount(id), 'a página parou de responder.');
+  });
+  wc.on('responsive', () => { r.status = 'on'; push(); });
+
+  wc.loadURL(account.url).catch(() => {}); // falhas são tratadas em did-fail-load
+  push();
+}
+
+function recover(id, reason) {
+  const r = running.get(id);
+  if (!r || r.timer) return;
+  const wait = RETRY_SECONDS[Math.min(r.attempts, RETRY_SECONDS.length - 1)];
+  r.attempts += 1;
+  r.status = 'down';
+  // Só avisa se a primeira recarga automática também falhar.
+  if (r.attempts === 2) alertAccount(findAccount(id), `${reason}. Continuo tentando recarregar.`);
+  r.timer = setTimeout(() => {
+    r.timer = null;
+    if (running.get(id) !== r) return;
+    r.status = 'loading';
+    const url = r.view.webContents.getURL();
+    r.view.webContents.loadURL(/^https?:/.test(url) ? url : findAccount(id).url).catch(() => {});
+    push();
+  }, wait * 1000);
+  push();
+}
+
+function stopAccount(id) {
+  const r = running.get(id);
+  if (!r) return;
+  running.delete(id);
+  clearTimeout(r.timer);
+  win.contentView.removeChildView(r.view);
+  r.view.webContents.close();
+  push();
+}
+
+async function checkKeywords() {
+  for (const account of accounts()) {
+    const r = running.get(account.id);
+    const words = (account.keywords || '').split(',').map((w) => w.trim().toLowerCase()).filter(Boolean);
+    if (!r || r.status !== 'on' || r.checking || !words.length) continue;
+    r.checking = true;
+    const code = `(() => { const t = (document.body?.innerText || '').toLowerCase(); return ${JSON.stringify(words)}.find((w) => t.includes(w)) || ''; })()`;
+    // Muitos jogos rodam dentro de iframes, então todos os quadros são lidos.
+    Promise.all(r.view.webContents.mainFrame.framesInSubtree.map((f) => f.executeJavaScript(code).catch(() => '')))
+      .then((hits) => {
+        const hit = hits.find(Boolean);
+        if (hit && !r.keywordHit && findAccount(account.id)) alertAccount(account, `apareceu "${hit}" na tela.`);
+        r.keywordHit = !!hit;
+      })
+      .finally(() => { r.checking = false; });
+  }
+}
+
+/* ---------- janela, bandeja e atalhos ---------- */
+
+function showWindow() {
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+}
+
+function bindShortcuts(wc) {
+  wc.on('before-input-event', (e, input) => {
+    if (input.type !== 'keyDown' || !input.control || input.alt || input.shift || input.meta) return;
+    const key = input.key.toLowerCase();
+    if (!/^([1-9]|g|d|r|l|b)$/.test(key)) return;
+    e.preventDefault();
+    if (key === 'l') win.webContents.focus();
+    win.webContents.send('shortcut', key);
+  });
+}
+
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1280, height: 800, minWidth: 760, minHeight: 480,
+    title: 'IdleNest', icon: ICON, backgroundColor: nativeTheme.shouldUseDarkColors ? '#15171c' : '#f5f6f8', autoHideMenuBar: true,
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), sandbox: true, contextIsolation: true },
+  });
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', (e) => e.preventDefault());
+  bindShortcuts(win.webContents);
+  win.loadFile(path.join(__dirname, 'ui', 'index.html'));
+  win.on('close', (e) => { if (!quitting) { e.preventDefault(); win.hide(); } });
+}
+
+function createTray() {
+  tray = new Tray(ICON);
+  tray.setToolTip('IdleNest');
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Abrir', click: showWindow },
+    { type: 'separator' },
+    { label: 'Sair', click: () => app.quit() },
+  ]));
+  tray.on('click', () => (win.isVisible() ? win.hide() : showWindow()));
+}
+
+/* ---------- comandos da interface ---------- */
+
+const api = {
+  state: () => snapshot(),
+
+  saveAccount(input) {
+    const name = String(input.name || '').trim();
+    if (!name) throw new Error('Dê um nome para a conta.');
+    const fields = {
+      name,
+      url: parseUrl(input.url),
+      group: String(input.group || '').trim(),
+      keywords: String(input.keywords || '').trim(),
+      zoom: Math.min(3, Math.max(0.3, Number(input.zoom) || 1)),
+      eco: !!input.eco,
+    };
+    let account = findAccount(input.id);
+    if (!account) {
+      account = { id: randomUUID(), muted: false, enabled: true, ...fields };
+      accounts().push(account);
+      startAccount(account.id);
+    } else {
+      const urlChanged = account.url !== fields.url;
+      Object.assign(account, fields);
+      const r = running.get(account.id);
+      if (r) {
+        r.keywordHit = false;
+        r.view.webContents.setZoomFactor(account.zoom);
+        r.view.webContents.setBackgroundThrottling(account.eco);
+        if (urlChanged) r.view.webContents.loadURL(account.url).catch(() => {});
+      }
+    }
+    store.save();
+    push();
+    return account.id;
+  },
+
+  async removeAccount(id) {
+    if (!findAccount(id)) return;
+    stopAccount(id);
+    store.data.accounts = accounts().filter((a) => a.id !== id);
+    store.save();
+    push();
+    const ses = session.fromPartition(partitionOf(id));
+    await ses.clearStorageData();
+    await ses.clearCache();
+  },
+
+  toggle(id, field) {
+    const account = findAccount(id);
+    if (!account || !['muted', 'enabled'].includes(field)) return;
+    account[field] = !account[field];
+    if (field === 'muted') running.get(id)?.view.webContents.setAudioMuted(account.muted);
+    else if (account.enabled) startAccount(id);
+    else stopAccount(id);
+    store.save();
+    push();
+  },
+
+  navigate(id, action, url) {
+    const r = running.get(id);
+    if (!r) return;
+    const wc = r.view.webContents;
+    if (action === 'back') wc.navigationHistory.goBack();
+    else if (action === 'forward') wc.navigationHistory.goForward();
+    else if (action === 'reload') wc.reload();
+    else if (action === 'home') wc.loadURL(findAccount(id).url).catch(() => {});
+    else if (action === 'go') wc.loadURL(parseUrl(url)).catch(() => {});
+  },
+
+  // A interface calcula o layout em HTML e informa onde cada jogo deve aparecer.
+  layout(rects, focused) {
+    focusedId = focused;
+    for (const [id, r] of running) {
+      const b = rects[id];
+      if (b && b.width > 0 && b.height > 0) {
+        r.view.setBounds({ x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height) });
+        r.view.setVisible(true);
+      } else r.view.setVisible(false);
+    }
+    const r = running.get(focusedId);
+    if (r?.attention && win.isFocused()) { r.attention = ''; push(); }
+  },
+
+  saveSettings(input) {
+    const s = {
+      desktopAlerts: !!input.desktopAlerts,
+      discordWebhook: String(input.discordWebhook || '').trim(),
+      telegramToken: String(input.telegramToken || '').trim(),
+      telegramChat: String(input.telegramChat || '').trim(),
+    };
+    if (s.discordWebhook && !/^https:\/\/(\w+\.)?discord(app)?\.com\/api\/webhooks\//.test(s.discordWebhook)) {
+      throw new Error('O webhook do Discord deve começar com https://discord.com/api/webhooks/');
+    }
+    if (s.telegramToken && !/^\d+:[\w-]+$/.test(s.telegramToken)) throw new Error('Token do Telegram inválido.');
+    store.data.settings = s;
+    store.save();
+    push();
+  },
+
+  testAlerts: () => sendRemote('Teste do IdleNest: os alertas estão funcionando.'),
+};
+
+ipcMain.handle('api', async (event, method, ...args) => {
+  if (event.sender !== win.webContents || !Object.hasOwn(api, method)) throw new Error('Comando recusado.');
+  try { return { ok: await api[method](...args) }; } catch (e) {
+    return { error: e.code === 'ERR_INVALID_URL' ? 'Endereço inválido.' : e.message };
+  }
+});
+
+/* ---------- início ---------- */
+
+if (!app.requestSingleInstanceLock()) app.quit();
+else {
+  app.on('second-instance', () => win && showWindow());
+  app.on('before-quit', () => { quitting = true; });
+  app.on('window-all-closed', () => app.quit());
+  app.whenReady().then(() => {
+    Menu.setApplicationMenu(null);
+    store = new Store(app.getPath('userData'));
+    createWindow();
+    try { createTray(); } catch (e) { console.error('Bandeja indisponível:', e.message); }
+    // Abre uma conta por vez para não saturar a CPU.
+    accounts().filter((a) => a.enabled).forEach((a, i) => setTimeout(() => {
+      if (findAccount(a.id)?.enabled) startAccount(a.id);
+    }, i * 700));
+    setInterval(checkKeywords, KEYWORD_INTERVAL);
+    setInterval(() => { if (win.isVisible()) push(); }, 3000);
+  });
+}

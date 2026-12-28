@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; img-src data:; style-src 'self' 'unsafe-inline'">
+<title>IdleNest</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<aside>
+  <header>
+    <strong>IdleNest</strong>
+    <button class="icon" id="collapse" data-icon="sidebar" title="Recolher barra lateral (Ctrl+B)" aria-label="Recolher barra lateral"></button>
+  </header>
+  <div class="modes" role="group" aria-label="Visualização">
+    <button data-mode="focus" data-icon="focus" title="Foco: uma conta"><span>Foco</span></button>
+    <button data-mode="grid" data-icon="grid" title="Grade (Ctrl+G)"><span>Grade</span></button>
+    <button data-mode="panel" data-icon="panel" title="Painel (Ctrl+D)"><span>Painel</span></button>
+  </div>
+  <select id="group" aria-label="Grupo"></select>
+  <nav id="list" aria-label="Contas"></nav>
+  <button id="add" class="primary" data-icon="plus" title="Adicionar conta"><span>Adicionar conta</span></button>
+  <button id="settings" class="quiet" data-icon="bell" title="Alertas"><span>Alertas</span></button>
+</aside>
+<main>
+  <form id="bar">
+    <button type="button" class="icon" data-nav="back" data-icon="back" title="Voltar" aria-label="Voltar"></button>
+    <button type="button" class="icon" data-nav="forward" data-icon="forward" title="Avançar" aria-label="Avançar"></button>
+    <button type="button" class="icon" data-nav="reload" data-icon="reload" title="Recarregar (Ctrl+R)" aria-label="Recarregar"></button>
+    <button type="button" class="icon" data-nav="home" data-icon="home" title="Página inicial do jogo" aria-label="Página inicial do jogo"></button>
+    <input id="url" spellcheck="false" aria-label="Endereço">
+    <button type="button" class="icon" id="mute"></button>
+    <button type="button" class="icon" id="power"></button>
+    <button type="button" class="icon" id="edit" data-icon="edit" title="Editar conta" aria-label="Editar conta"></button>
+  </form>
+  <section id="stage"></section>
+</main>
+
+<dialog id="accountDialog">
+  <form id="accountForm">
+    <h2></h2>
+    <label>Nome <input name="name" required maxlength="60"></label>
+    <label>Endereço do jogo <input name="url" required placeholder="exemplo.com"></label>
+    <label>Grupo <input name="group" list="groups" placeholder="opcional"></label>
+    <datalist id="groups"></datalist>
+    <label>Avisar quando aparecer na tela
+      <input name="keywords" placeholder="energia cheia, inventário cheio"></label>
+    <label>Zoom (%) <input name="zoom" type="number" min="30" max="300" value="100"></label>
+    <label class="check"><input name="eco" type="checkbox"> Modo econômico (o jogo desacelera quando não está visível)</label>
+    <p class="error" role="alert"></p>
+    <footer>
+      <button type="button" class="danger" id="remove">Excluir</button>
+      <span></span>
+      <button type="button" data-close>Cancelar</button>
+      <button class="primary">Salvar</button>
+    </footer>
+  </form>
+</dialog>
+
+<dialog id="settingsDialog">
+  <form id="settingsForm">
+    <h2>Alertas</h2>
+    <label class="check"><input name="desktopAlerts" type="checkbox"> Notificações na área de trabalho</label>
+    <label>Webhook do Discord <input name="discordWebhook" type="password" placeholder="opcional"></label>
+    <label>Token do bot do Telegram <input name="telegramToken" type="password" placeholder="opcional"></label>
+    <label>Chat ID do Telegram <input name="telegramChat" placeholder="opcional"></label>
+    <p class="error" role="alert"></p>
+    <footer>
+      <button type="button" id="testAlerts">Salvar e testar</button>
+      <span></span>
+      <button type="button" data-close>Cancelar</button>
+      <button class="primary">Salvar</button>
+    </footer>
+  </form>
+</dialog>
+<script src="app.js"></script>
+</body>
+</html>
