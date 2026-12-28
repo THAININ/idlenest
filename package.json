@@ -1,12 +1,15 @@
 {
   "name": "idlenest",
   "productName": "IdleNest",
-  "version": "0.1.0",
+  "desktopName": "idlenest.desktop",
+  "version": "0.2.0",
   "description": "Navegador multi-conta para jogos idle no Linux",
-  "main": "main.js",
+  "main": "index.js",
   "private": true,
   "scripts": {
     "start": "electron43 .",
-    "test": "node test/run.js"
+    "test": "node test/run.js",
+    "build": "scripts/build.sh",
+    "test:installer": "node test/installer.js"
   }
 }

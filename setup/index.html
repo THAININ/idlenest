@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'">
+<title>IdleNest</title>
+<link rel="stylesheet" href="../ui/theme.css">
+<link rel="stylesheet" href="setup.css">
+</head>
+<body>
+<aside>
+  <img src="../assets/icon.png" alt="">
+  <strong>IdleNest</strong>
+  <ol id="steps"></ol>
+  <small id="version"></small>
+</aside>
+<form id="wizard">
+  <section data-page="welcome">
+    <h1>Instalar o IdleNest</h1>
+    <p>Um navegador para manter várias contas de jogos idle abertas ao mesmo tempo, cada uma com seu próprio login.</p>
+    <p>A instalação é só para o seu usuário e não pede senha de administrador.</p>
+  </section>
+  <section data-page="options">
+    <h1>Opções</h1>
+    <label for="dest">Pasta de instalação</label>
+    <div class="row"><input id="dest" spellcheck="false"><button type="button" id="browse">Procurar</button></div>
+    <label class="check"><input type="checkbox" id="menu" checked> Mostrar no menu de aplicativos</label>
+    <label class="check"><input type="checkbox" id="desktop"> Criar atalho na área de trabalho</label>
+    <label class="check"><input type="checkbox" id="autostart"> Abrir na bandeja ao iniciar o computador</label>
+  </section>
+  <section data-page="confirm">
+    <h1>Desinstalar o IdleNest</h1>
+    <p>O programa e os atalhos serão removidos deste computador.</p>
+    <label class="check"><input type="checkbox" id="erase"> Apagar também minhas contas e logins salvos</label>
+    <p class="hint">Sem marcar essa opção, suas contas voltam se você instalar de novo.</p>
+  </section>
+  <section data-page="work">
+    <h1 id="workTitle"></h1>
+    <progress id="progress" max="1"></progress>
+    <p id="percent"></p>
+  </section>
+  <section data-page="done">
+    <h1 id="doneTitle"></h1>
+    <p id="doneText"></p>
+    <label class="check" id="launchRow"><input type="checkbox" id="launch" checked> Abrir o IdleNest agora</label>
+  </section>
+  <p id="error" role="alert"></p>
+  <footer>
+    <button type="button" id="cancel">Cancelar</button>
+    <span></span>
+    <button type="button" id="back">Voltar</button>
+    <button class="primary" id="next"></button>
+  </footer>
+</form>
+<script src="wizard.js"></script>
+</body>
+</html>
