@@ -5,8 +5,15 @@ const path = require('node:path');
 const DEFAULTS = {
   window: { width: 1280, height: 800, maximized: false },
   accounts: [],
-  settings: { desktopAlerts: true, discordWebhook: '', telegramToken: '', telegramChat: '' },
+  settings: { desktopAlerts: true, keepAwake: true, discordWebhook: '', telegramToken: '', telegramChat: '' },
 };
+
+function writeJson(file, data) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(data, null, 2), { mode: 0o600 });
+  fs.renameSync(tmp, file);
+}
 
 class Store {
   constructor(dir) {
@@ -28,12 +35,7 @@ class Store {
     }
   }
 
-  save() {
-    fs.mkdirSync(path.dirname(this.file), { recursive: true });
-    const tmp = `${this.file}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(this.data, null, 2), { mode: 0o600 });
-    fs.renameSync(tmp, this.file);
-  }
+  save() { writeJson(this.file, this.data); }
 }
 
-module.exports = { Store };
+module.exports = { Store, writeJson };

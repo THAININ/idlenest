@@ -21,7 +21,7 @@
   <select id="group" aria-label="Grupo"></select>
   <nav id="list" aria-label="Contas"></nav>
   <button id="add" class="primary" data-icon="plus" title="Adicionar conta"><span>Adicionar conta</span></button>
-  <button id="settings" class="quiet" data-icon="bell" title="Alertas"><span>Alertas</span></button>
+  <button id="settings" class="quiet" data-icon="settings" title="Configurações"><span>Configurações</span></button>
 </aside>
 <main>
   <header id="bar">
@@ -42,6 +42,11 @@
       <button class="icon close" data-window="close" data-icon="close" title="Fechar (os jogos continuam na bandeja)" aria-label="Fechar"></button>
     </div>
   </header>
+  <div id="welcome" role="status" hidden>
+    <span></span>
+    <button id="seeHistory">Ver histórico</button>
+    <button class="icon" id="closeWelcome" data-icon="close" title="Dispensar" aria-label="Dispensar"></button>
+  </div>
   <section id="stage"></section>
 </main>
 
@@ -68,7 +73,8 @@
 
 <dialog id="settingsDialog">
   <form id="settingsForm">
-    <h2>Alertas</h2>
+    <h2>Configurações</h2>
+    <label class="check"><input name="keepAwake" type="checkbox"> Impedir que o computador durma com jogos abertos</label>
     <label class="check"><input name="desktopAlerts" type="checkbox"> Notificações na área de trabalho</label>
     <label>Webhook do Discord <input name="discordWebhook" type="password" placeholder="opcional"></label>
     <label>Token do bot do Telegram <input name="telegramToken" type="password" placeholder="opcional"></label>

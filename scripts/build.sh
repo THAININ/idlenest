@@ -22,7 +22,7 @@ mv "$root/electron" "$root/idlenest"
 rm -f "$root/resources/default_app.asar"
 find "$root/locales" -type f ! -name 'pt-BR*' ! -name 'en-US*' -delete
 mkdir "$root/resources/app"
-cp -r package.json index.js main.js preload.js store.js ui assets setup "$root/resources/app/"
+cp -r package.json index.js main.js preload.js store.js history.js ui assets setup "$root/resources/app/"
 
 cat > "$work/head" <<'SH'
 #!/bin/sh

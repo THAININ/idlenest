@@ -6,7 +6,10 @@ Navegador para Linux que mantém várias contas de jogos idle abertas ao mesmo t
 
 - Jogos continuam rodando com a janela minimizada ou na bandeja
 - Visualização em foco, grade ou painel
-- Recarrega sozinho quando um jogo cai
+- Recarrega sozinho quando um jogo cai ou o computador volta da suspensão
+- Impede que o computador durma com jogos abertos
+- Histórico de quedas e tempo ligado, com resumo do que houve na sua ausência
+- Bloqueia pop-ups que você não clicou e downloads de programas
 - Alertas no desktop, Discord e Telegram
 
 ![Painel do IdleNest](docs/painel.png)

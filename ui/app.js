@@ -1,6 +1,6 @@
 const $ = (s) => document.querySelector(s);
 const STATUS = { on: 'Rodando', loading: 'Carregando', down: 'Fora do ar', off: 'Desligada' };
-let state = { accounts: [], settings: {} };
+let state = { accounts: [], settings: {}, history: [] };
 let mode = localStorage.mode || 'focus';
 let group = localStorage.group || '';
 let current = localStorage.current || '';
@@ -16,7 +16,7 @@ const ICONS = {
   minimize: 'M6 12h12', maximize: 'M6 6h12v12H6z', restore: 'M5 9h10v10H5zM9 9V5h10v10h-4', close: 'M6 6l12 12M18 6L6 18',
   sidebar: 'M4 5h16v14H4zM9 5v14', focus: 'M4 5h16v14H4z', grid: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
   panel: 'M5 20V11M12 20V4M19 20v-6', plus: 'M12 5v14M5 12h14',
-  bell: 'M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 21h4', back: 'M19 12H5M11 6l-6 6 6 6', forward: 'M5 12h14M13 6l6 6-6 6',
+  settings: 'M4 8h9M17 8h3M4 16h3M11 16h9M13 8a2 2 0 1 0 4 0 2 2 0 1 0-4 0M7 16a2 2 0 1 0 4 0 2 2 0 1 0-4 0', back: 'M19 12H5M11 6l-6 6 6 6', forward: 'M5 12h14M13 6l6 6-6 6',
   reload: 'M20 11a8 8 0 1 0-2 6M20 5v6h-6', home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z',
   sound: 'M4 9v6h4l5 4V5L8 9zM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11', muted: 'M4 9v6h4l5 4V5L8 9zM17 10l4 4M21 10l-4 4',
   power: 'M12 3v9M6.5 7a8 8 0 1 0 11 0', edit: 'M4 20h4L19 9l-4-4L4 16z',
@@ -126,9 +126,28 @@ function render() {
   layout();
 }
 
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+function hours(ms) {
+  const min = Math.floor(ms / 60_000);
+  return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60} min`;
+}
+function when(at) {
+  const d = new Date(at);
+  const time = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })} ${time}`;
+}
+function historyList(list) {
+  const ids = new Set(list.map((a) => a.id));
+  const events = state.history.filter((e) => !e.id || ids.has(e.id));
+  return el('section', { className: 'history' }, el('h2', { textContent: 'Histórico' }),
+    events.length ? el('ol', {}, ...events.map((e) => el('li', { className: e.type },
+      el('time', { textContent: when(e.at) }), el('b', { textContent: e.name }), el('span', { textContent: e.text }))))
+      : el('p', { className: 'dim', textContent: 'Quedas, retornos e avisos dos últimos 7 dias aparecem aqui.' }));
+}
+
 function renderStage(list, cur) {
   const shown = mode === 'focus' ? [cur].filter(Boolean) : list;
-  const key = JSON.stringify([mode, shown.map((a) => (mode === 'panel' ? a : [a.id, a.name, a.status, a.attention, a.muted, a.blank, a.icon.length]))]);
+  const key = JSON.stringify([mode, shown.map((a) => (mode === 'panel' ? a : [a.id, a.name, a.status, a.attention, a.muted, a.blank, a.icon.length])), mode === 'panel' && state.history]);
   if (key === stageKey) return;
   stageKey = key;
   const stage = $('#stage');
@@ -169,14 +188,15 @@ function renderStage(list, cur) {
       el('span', { className: 'text' }, el('b', { textContent: a.name }), el('small', { textContent: a.group || host(a) })))),
     el('td', { textContent: STATUS[a.status], className: `status ${a.status}` }),
     el('td', { textContent: a.attention || 'Nenhum', className: a.attention ? 'warn' : 'dim' }),
+    el('td', { className: 'num' }, hours(a.today.online), el('small', { textContent: plural(a.today.drops, 'queda', 'quedas') })),
     el('td', { className: 'num', textContent: a.status === 'off' ? '–' : `${a.cpu}%` }),
     el('td', { className: 'num', textContent: a.memMB ? mem(a.memMB) : '–' }),
     el('td', { className: 'actions' }, muteButton(a), powerButton(a), iconButton('edit', 'Editar', () => openAccount(a)))));
   stage.replaceChildren(el('div', { className: 'panel' },
     el('dl', {}, stat('Contas rodando', `${list.filter((a) => a.status === 'on').length} de ${list.length}`),
       stat('Memória dos jogos', mem(sum('memMB'))), stat('CPU dos jogos', `${sum('cpu')}%`)),
-    el('table', {}, el('thead', {}, el('tr', {}, th('Conta'), th('Estado'), th('Último aviso'), th('CPU', 'num'), th('Memória', 'num'), th(''))),
-      el('tbody', {}, ...rows))));
+    el('table', {}, el('thead', {}, el('tr', {}, th('Conta'), th('Estado'), th('Último aviso'), th('Hoje', 'num'), th('CPU', 'num'), th('Memória', 'num'), th(''))),
+      el('tbody', {}, ...rows)), historyList(list)));
 }
 
 // Os jogos são camadas nativas por cima do HTML; com um diálogo aberto, saem da frente.
@@ -234,13 +254,13 @@ $('#remove').onclick = (e) => {
 
 $('#settings').onclick = () => {
   const f = $('#settingsForm');
-  f.elements.desktopAlerts.checked = state.settings.desktopAlerts;
+  for (const k of ['desktopAlerts', 'keepAwake']) f.elements[k].checked = state.settings[k];
   for (const k of ['discordWebhook', 'telegramToken', 'telegramChat']) f.elements[k].value = state.settings[k];
   openDialog($('#settingsDialog'));
 };
 const saveSettings = () => {
   const f = $('#settingsForm').elements;
-  return nest.call('saveSettings', { desktopAlerts: f.desktopAlerts.checked, discordWebhook: f.discordWebhook.value, telegramToken: f.telegramToken.value, telegramChat: f.telegramChat.value });
+  return nest.call('saveSettings', { desktopAlerts: f.desktopAlerts.checked, keepAwake: f.keepAwake.checked, discordWebhook: f.discordWebhook.value, telegramToken: f.telegramToken.value, telegramChat: f.telegramChat.value });
 };
 $('#settingsForm').onsubmit = (e) => { e.preventDefault(); attempt(e.target, async () => { await saveSettings(); $('#settingsDialog').close(); }); };
 $('#testAlerts').onclick = () => attempt($('#settingsForm'), async () => {
@@ -272,6 +292,17 @@ $('#nav').onsubmit = (e) => {
 
 nest.on('state', (s) => { state = s; render(); });
 nest.on('focus-account', select);
+nest.on('welcome', (s) => {
+  const parts = [];
+  if (s.drops) parts.push(plural(s.drops, 'queda', 'quedas'));
+  if (s.returned) parts.push(plural(s.returned, 'retorno', 'retornos'));
+  if (s.alerts) parts.push(plural(s.alerts, 'aviso', 'avisos'));
+  if (s.stillDown) parts.push(`${plural(s.stillDown, 'conta', 'contas')} fora do ar agora`);
+  $('#welcome span').textContent = `Enquanto você estava fora (${s.away}): ${parts.join(', ')}.`;
+  $('#welcome').hidden = false;
+});
+$('#closeWelcome').onclick = () => { $('#welcome').hidden = true; };
+$('#seeHistory').onclick = () => { $('#welcome').hidden = true; setMode('panel'); $('.history')?.scrollIntoView(); };
 nest.on('shortcut', (k) => {
   if (document.querySelector('dialog[open]')) return;
   if (k === 'b') toggleSidebar();

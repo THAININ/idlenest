@@ -2,7 +2,7 @@
 const { spawn } = require('node:child_process');
 const path = require('node:path');
 
-for (const name of ['fundo', 'alerta', 'recuperacao']) {
+for (const name of ['fundo', 'alerta', 'recuperacao', 'protecao']) {
   const p = spawn('electron43', [path.join(__dirname, 'smoke.js'), name], { timeout: 60_000 });
   let out = '';
   p.stdout.on('data', (d) => { out += d; });

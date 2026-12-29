@@ -1,21 +1,24 @@
 // Teste de ponta a ponta com servidor local e perfil temporário.
-const { app, webContents, BrowserWindow } = require('electron');
+const { app, webContents, BrowserWindow, Notification, powerMonitor } = require('electron');
 const http = require('node:http');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const assert = require('node:assert');
 
-// Cenários independentes: fundo, alerta, recuperacao. Veja run.js.
+// Cenários independentes: fundo, alerta, recuperacao e protecao. Veja run.js.
 const scenario = process.argv.at(-1);
-assert.ok(['fundo', 'alerta', 'recuperacao'].includes(scenario), 'informe o cenário');
+assert.ok(['fundo', 'alerta', 'recuperacao', 'protecao'].includes(scenario), 'informe o cenário');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'idlenest-test-'));
 app.setPath('userData', dir);
+Notification.isSupported = () => false; // o aviso é conferido dentro do app, sem notificar quem roda o teste
 let fail = false;
 const server = http.createServer((q, s) => {
   if (fail) { s.statusCode = 503; return s.end('fora'); }
   if (q.url === '/icon.png') { s.setHeader('content-type', 'image/png'); return s.end(fs.readFileSync(path.join(__dirname, '../assets/logo.png'))); }
+  if (/^\/baixar/.test(q.url)) { s.setHeader('content-disposition', `attachment; filename="${q.url.split('/').pop()}"`); return s.end('x'); }
   s.setHeader('content-type', 'text/html');
+  if (q.url === '/quadro') return s.end(`<body style="margin:0"><button style="width:200px;height:200px" onclick="window.open('/janela')">x</button>`);
   s.end(`<link rel="icon" href="/icon.png"><body style="background:#264">jogo<script>
     window.t=0;window.f=0;setInterval(()=>t++,100);(function l(){f++;requestAnimationFrame(l)})();
     document.cookie=document.cookie||'id='+Math.random()+';max-age=9999';</script></body>`);
@@ -70,6 +73,7 @@ app.whenReady().then(async () => {
     await sleep(16000);
     st = await ui(`nest.call('state')`);
     assert.ok(st.accounts.some((a) => a.attention.includes('energia')) , 'alerta de palavra');
+    assert.ok(st.history.some((e) => e.type === 'alert'), 'aviso no histórico');
     console.log('ok palavra-chave');
 
     }
@@ -87,11 +91,56 @@ app.whenReady().then(async () => {
     assert.deepEqual(st.accounts.map((a) => a.status), ['on', 'on']);
     games.forEach((g, n) => assert.notEqual(g.getOSProcessId(), pids[n], 'processo novo'));
     await rate('depois do crash');
-    console.log('ok recuperação de 503 e de crash');
+    st = await ui(`nest.call('state')`);
+    const mine = (id) => st.history.filter((e) => e.id === id).map((e) => e.type).reverse();
+    const lists = st.accounts.map((a) => mine(a.id).join()).sort();
+    assert.deepEqual(lists, ['down,up', 'down,up,down,up'], 'histórico de quedas');
+    assert.deepEqual(st.accounts.map((a) => a.today.drops).sort(), [1, 2]);
+    await ui(`setMode('panel')`); await sleep(300); await shot('historico.png');
+    powerMonitor.emit('resume'); await sleep(7500);
+    for (const g of games) assert.ok(await g.executeJavaScript('performance.now()') < 4000, 'recarrega ao voltar da suspensão');
+    console.log('ok recuperação de 503, de crash e de suspensão');
+
+    }
+    if (scenario === 'protecao') {
+    const windows = () => BrowserWindow.getAllWindows().length;
+    const blocked = async () => (await ui(`nest.call('state')`)).history.filter((e) => e.type === 'blocked').map((e) => e.text);
+    const g = games[0];
+    await g.executeJavaScript(`window.open('/janela'); window.open('/janela'); 0`); await sleep(500);
+    assert.equal(windows(), 1, 'pop-up sem clique');
+    assert.deepEqual(await blocked(), ['Pop-up sem clique bloqueado']);
+    // O clique em um iframe de outro site precisa valer, como no login de muitos jogos.
+    await g.executeJavaScript(`document.body.style.margin=0; document.body.innerHTML='<iframe style="position:absolute;left:0;top:0;border:0;width:300px;height:300px" src="http://localhost:${server.address().port}/quadro"></iframe>'; 0`);
+    await sleep(1000);
+    await ui(`select(state.accounts[0].id)`); await sleep(500);
+    g.debugger.attach();
+    for (const type of ['mousePressed', 'mouseReleased']) await g.debugger.sendCommand('Input.dispatchMouseEvent', { type, x: 50, y: 50, button: 'left', clickCount: 1 });
+    g.debugger.detach();
+    await sleep(800);
+    assert.equal(windows(), 2, 'pop-up com clique');
+    BrowserWindow.getAllWindows().find((w) => w !== win).destroy();
+    await g.executeJavaScript(`location.href='/baixar/foto.png'; 0`); await sleep(500);
+    await g.executeJavaScript(`location.href='/baixar/virus.sh'; 0`, true); await sleep(500);
+    assert.deepEqual((await blocked()).slice(0, 2), ['Download de programa bloqueado: virus.sh', 'Download sem clique bloqueado: foto.png']);
+    console.log('ok pop-ups e downloads');
+
+    // Ausência simulada: a janela some, algo acontece e ela volta "10 minutos" depois.
+    const now = Date.now;
+    win.hide(); await sleep(300);
+    fail = true; games[1].reload(); await sleep(500); fail = false;
+    Date.now = () => now() + 600_000;
+    win.show(); await sleep(500);
+    Date.now = now;
+    const text = await ui(`document.querySelector('#welcome').hidden ? '' : document.querySelector('#welcome span').textContent`);
+    assert.match(text, /fora \(10 min\): 1 queda, 1 conta fora do ar agora/);
+    await shot('ausencia.png');
+    console.log('ok resumo da ausência');
 
     }
     st = await ui(`nest.call('state')`);
     await ui(`nest.call('removeAccount','${st.accounts[0].id}')`);
+    const saved = JSON.parse(fs.readFileSync(path.join(dir, 'historico.json')));
+    assert.ok(saved.events.every((e) => e.id !== st.accounts[0].id), 'excluir a conta apaga o histórico dela');
     const cfg = path.join(dir, 'config.json');
     assert.equal(JSON.parse(fs.readFileSync(cfg)).accounts.length, 1);
     assert.equal(fs.statSync(cfg).mode & 0o777, 0o600);

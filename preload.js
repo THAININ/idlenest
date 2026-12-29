@@ -7,6 +7,6 @@ contextBridge.exposeInMainWorld('nest', {
     return res.ok;
   },
   on: (channel, fn) => {
-    if (['state', 'shortcut', 'focus-account'].includes(channel)) ipcRenderer.on(channel, (_e, data) => fn(data));
+    if (['state', 'shortcut', 'focus-account', 'welcome'].includes(channel)) ipcRenderer.on(channel, (_e, data) => fn(data));
   },
 });
