@@ -9,6 +9,7 @@ app.commandLine.appendSwitch('disable-background-timer-throttling');
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 
 const ICON = path.join(__dirname, 'assets', 'icon.png');
+const TRAY_ICON = path.join(__dirname, 'assets', 'tray.png');
 const RETRY_SECONDS = [5, 15, 30, 60, 120, 300];
 const KEYWORD_INTERVAL = 15_000;
 const ALLOWED_PERMISSIONS = new Set(['fullscreen', 'pointerLock', 'clipboard-sanitized-write', 'notifications']);
@@ -325,7 +326,7 @@ function createWindow() {
 }
 
 function createTray() {
-  tray = new Tray(ICON);
+  tray = new Tray(TRAY_ICON);
   tray.setToolTip('IdleNest');
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Abrir', click: showWindow },

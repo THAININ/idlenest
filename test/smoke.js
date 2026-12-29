@@ -14,7 +14,7 @@ app.setPath('userData', dir);
 let fail = false;
 const server = http.createServer((q, s) => {
   if (fail) { s.statusCode = 503; return s.end('fora'); }
-  if (q.url === '/icon.png') { s.setHeader('content-type', 'image/png'); return s.end(fs.readFileSync(path.join(__dirname, '../assets/icon.png'))); }
+  if (q.url === '/icon.png') { s.setHeader('content-type', 'image/png'); return s.end(fs.readFileSync(path.join(__dirname, '../assets/logo.png'))); }
   s.setHeader('content-type', 'text/html');
   s.end(`<link rel="icon" href="/icon.png"><body style="background:#264">jogo<script>
     window.t=0;window.f=0;setInterval(()=>t++,100);(function l(){f++;requestAnimationFrame(l)})();

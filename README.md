@@ -1,3 +1,5 @@
+<img src="assets/icon.png" width="96" alt="">
+
 # IdleNest
 
 Navegador para Linux que mantém várias contas de jogos idle abertas ao mesmo tempo, cada uma com seu próprio login.
@@ -6,6 +8,8 @@ Navegador para Linux que mantém várias contas de jogos idle abertas ao mesmo t
 - Visualização em foco, grade ou painel
 - Recarrega sozinho quando um jogo cai
 - Alertas no desktop, Discord e Telegram
+
+![Painel do IdleNest](docs/painel.png)
 
 ## Instalar
 

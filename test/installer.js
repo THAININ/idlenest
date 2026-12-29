@@ -74,9 +74,10 @@ async function open(cmd, args) {
     const game = await until('jogo', async () => (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.url === base));
     const gws = new WebSocket(game.webSocketDebuggerUrl);
     await new Promise((r) => { gws.onopen = r; });
-    const read = () => new Promise((r) => { gws.onmessage = (m) => r(JSON.parse(m.data).result.result.value); gws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: '[t,f]', returnByValue: true } })); });
+    const read = () => new Promise((r) => { gws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id === 1) r(d.result.result.value); }; gws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: '[t,f]', returnByValue: true } })); });
     await sleep(1500); const a = await read(); await sleep(3000); const b = await read();
     console.log('oculto em 3 s: timers', b[0] - a[0], 'quadros', b[1] - a[1]);
+    gws.close();
     assert.ok(b[0] - a[0] >= 24, 'timers no início oculto');
     assert.ok(b[1] - a[1] > 30, 'animação no início oculto');
 
