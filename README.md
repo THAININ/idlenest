@@ -13,10 +13,12 @@ Navegador para Linux que mantém várias contas de jogos idle abertas ao mesmo t
 
 ## Instalar
 
-Gere o instalador e execute (requer Node.js):
+Baixe o arquivo `.run` da [versão mais recente](https://github.com/THAININ/idlenest/releases/latest) e execute:
 
-    npm run build
-    ./dist/IdleNest-*.run
+    chmod +x IdleNest-*.run
+    ./IdleNest-*.run
+
+Para atualizar, feche o IdleNest e execute o instalador novo. As contas são mantidas.
 
 ## Desenvolver
 
@@ -24,7 +26,10 @@ Requer o pacote `electron43`.
 
     npm start                 # abre o app
     npm test                  # testa o app
+    npm run build             # gera o instalador em dist/
     npm run test:installer    # testa o instalador gerado
+
+Para publicar uma versão, aumente `version` no `package.json`, faça commit e push e rode `npm run release` (requer o `gh`).
 
 ## Atalhos
 

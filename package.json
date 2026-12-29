@@ -10,6 +10,7 @@
     "start": "electron43 .",
     "test": "node test/run.js",
     "build": "scripts/build.sh",
+    "release": "scripts/release.sh",
     "test:installer": "node test/installer.js"
   }
 }
